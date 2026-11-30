@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import './AddItemForm.css'
 
 type AddItemFormProps = {
   buttonLabel: string

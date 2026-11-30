@@ -1,23 +1,54 @@
-import { useId, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { addBoard, deleteBoard, renameBoard, setActiveBoard } from '../state/actions'
-import { useKanbanDispatch, useKanbanState } from '../state/hooks'
-import './BoardSwitcher.css'
+import { useKanbanDispatch, useKanbanGetState, useKanbanSelector } from '../state/hooks'
+import { useAnnounce } from './announce'
 
 type Mode = 'idle' | 'create' | 'rename'
+type FocusTarget = 'select' | 'create' | 'rename'
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 export function BoardSwitcher() {
-  const state = useKanbanState()
+  const boards = useKanbanSelector((state) => state.boards)
+  const activeBoardId = useKanbanSelector((state) => state.activeBoardId)
+  const getState = useKanbanGetState()
   const dispatch = useKanbanDispatch()
+  const announce = useAnnounce()
   const [mode, setMode] = useState<Mode>('idle')
   const [draft, setDraft] = useState('')
   const selectId = useId()
   const inputId = useId()
+  const selectRef = useRef<HTMLSelectElement>(null)
+  const createRef = useRef<HTMLButtonElement>(null)
+  const renameRef = useRef<HTMLButtonElement>(null)
+  const pendingFocus = useRef<FocusTarget | null>(null)
 
-  const boards = Object.values(state.boards)
-  const activeBoard = state.activeBoardId ? state.boards[state.activeBoardId] : undefined
+  const boardList = Object.values(boards)
+  const activeBoard = activeBoardId === null ? undefined : boards[activeBoardId]
   const trimmed = draft.trim()
+
+  const focusControl = (target: FocusTarget) => {
+    const element = { select: selectRef, create: createRef, rename: renameRef }[target].current
+    if (element && !element.disabled) {
+      element.focus()
+    } else {
+      createRef.current?.focus()
+    }
+  }
+
+  useEffect(() => {
+    if (mode !== 'idle' || pendingFocus.current === null) return
+    const target = pendingFocus.current
+    pendingFocus.current = null
+    focusControl(target)
+  })
+
+  const close = (returnFocusTo: FocusTarget) => {
+    pendingFocus.current = returnFocusTo
+    setDraft('')
+    setMode('idle')
+  }
 
   const startCreate = () => {
     setDraft('')
@@ -30,10 +61,7 @@ export function BoardSwitcher() {
     setMode('rename')
   }
 
-  const cancel = () => {
-    setDraft('')
-    setMode('idle')
-  }
+  const cancel = () => close(mode === 'rename' ? 'rename' : 'create')
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -42,28 +70,36 @@ export function BoardSwitcher() {
       const action = addBoard(trimmed)
       dispatch(action)
       dispatch(setActiveBoard(action.payload.boardId))
+      announce(`Created board "${trimmed}".`)
+      close('select')
     } else if (mode === 'rename' && activeBoard) {
       dispatch(renameBoard(activeBoard.id, trimmed))
+      announce(`Renamed board to "${trimmed}".`)
+      close('rename')
     }
-    cancel()
   }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Escape') cancel()
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      cancel()
+    }
   }
 
   const handleDelete = () => {
     if (!activeBoard) return
+    const { columns } = getState()
     const cardCount = activeBoard.columnIds.reduce(
-      (total, columnId) => total + (state.columns[columnId]?.cardIds.length ?? 0),
+      (total, columnId) => total + (columns[columnId]?.cardIds.length ?? 0),
       0,
     )
     const message =
       `Delete "${activeBoard.name}" with ${plural(activeBoard.columnIds.length, 'column')} ` +
       `and ${plural(cardCount, 'card')}? This cannot be undone.`
-    if (window.confirm(message)) {
-      dispatch(deleteBoard(activeBoard.id))
-    }
+    if (!window.confirm(message)) return
+    flushSync(() => dispatch(deleteBoard(activeBoard.id)))
+    focusControl('select')
+    announce(`Deleted board "${activeBoard.name}".`)
   }
 
   if (mode !== 'idle') {
@@ -97,23 +133,30 @@ export function BoardSwitcher() {
         Board
       </label>
       <select
+        ref={selectRef}
         id={selectId}
         className="board-switcher__select"
         value={activeBoard?.id ?? ''}
         onChange={(event) => dispatch(setActiveBoard(event.target.value))}
-        disabled={boards.length === 0}
+        disabled={boardList.length === 0}
       >
-        {boards.length === 0 && <option value="">No boards yet</option>}
-        {boards.map((board) => (
+        {boardList.length === 0 && <option value="">No boards yet</option>}
+        {boardList.map((board) => (
           <option key={board.id} value={board.id}>
             {board.name}
           </option>
         ))}
       </select>
-      <button type="button" className="board-switcher__button" onClick={startCreate}>
+      <button
+        ref={createRef}
+        type="button"
+        className="board-switcher__button"
+        onClick={startCreate}
+      >
         New board
       </button>
       <button
+        ref={renameRef}
         type="button"
         className="board-switcher__button"
         onClick={startRename}

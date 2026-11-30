@@ -1,22 +1,23 @@
-import { useEffect, useReducer, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { KanbanDispatchContext, KanbanStateContext } from './kanbanContext'
-import { kanbanReducer } from './kanbanReducer'
 import { loadState, saveState } from './storage'
+import { createKanbanStore } from './store'
 
 type KanbanProviderProps = {
   children: ReactNode
 }
 
 export function KanbanProvider({ children }: KanbanProviderProps) {
-  const [state, dispatch] = useReducer(kanbanReducer, undefined, () => loadState())
+  const [store] = useState(() => createKanbanStore(loadState()))
 
   useEffect(() => {
-    saveState(state)
-  }, [state])
+    saveState(store.getState())
+    return store.subscribe(() => saveState(store.getState()))
+  }, [store])
 
   return (
-    <KanbanStateContext value={state}>
-      <KanbanDispatchContext value={dispatch}>{children}</KanbanDispatchContext>
+    <KanbanStateContext value={store}>
+      <KanbanDispatchContext value={store.dispatch}>{children}</KanbanDispatchContext>
     </KanbanStateContext>
   )
 }

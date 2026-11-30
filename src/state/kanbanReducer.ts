@@ -11,8 +11,9 @@ const clamp = (value: number, min: number, max: number): number =>
 
 const moveItem = <T>(items: readonly T[], fromIndex: number, toIndex: number): T[] => {
   const next = [...items]
-  const [item] = next.splice(fromIndex, 1)
-  next.splice(clamp(toIndex, 0, next.length), 0, item)
+  const removed = next.splice(fromIndex, 1)
+  if (removed.length === 0) return next
+  next.splice(clamp(toIndex, 0, next.length), 0, ...removed)
   return next
 }
 
