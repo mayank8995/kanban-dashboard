@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { addCard, deleteColumn, renameColumn } from '../state/actions'
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { addCard, deleteColumn, moveCard, renameColumn } from '../state/actions'
 import { useKanbanDispatch, useKanbanState } from '../state/hooks'
 import type { BoardId, ColumnId } from '../types'
 import { AddItemForm } from './AddItemForm'
+import { CardItem } from './CardItem'
+import { endCardDrag, getActiveCardDrag, isCardDrag, readCardDragData } from './dragData'
 import './ColumnView.css'
 
 type ColumnViewProps = {
@@ -10,14 +12,35 @@ type ColumnViewProps = {
   columnId: ColumnId
 }
 
+type DropTarget = {
+  gap: number
+  fromIndex: number
+}
+
+const getDropGap = (list: HTMLElement | null, clientY: number): number => {
+  if (!list) return 0
+  const items = Array.from(list.children)
+  const index = items.findIndex((item) => {
+    const rect = item.getBoundingClientRect()
+    return clientY < rect.top + rect.height / 2
+  })
+  return index === -1 ? items.length : index
+}
+
+const isNoOpGap = ({ gap, fromIndex }: DropTarget): boolean =>
+  fromIndex !== -1 && (gap === fromIndex || gap === fromIndex + 1)
+
 export function ColumnView({ boardId, columnId }: ColumnViewProps) {
   const state = useKanbanState()
   const dispatch = useKanbanDispatch()
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const editingRef = useRef(false)
   const titleButtonRef = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
+  const listRef = useRef<HTMLUListElement>(null)
+  const isDropTarget = dropTarget !== null
 
   useEffect(() => {
     if (isEditing || !restoreFocus.current) return
@@ -25,10 +48,66 @@ export function ColumnView({ boardId, columnId }: ColumnViewProps) {
     titleButtonRef.current?.focus()
   }, [isEditing])
 
+  useEffect(() => {
+    if (!isDropTarget) return
+    const clear = () => setDropTarget(null)
+    window.addEventListener('dragend', clear)
+    window.addEventListener('drop', clear)
+    return () => {
+      window.removeEventListener('dragend', clear)
+      window.removeEventListener('drop', clear)
+    }
+  }, [isDropTarget])
+
   const column = state.columns[columnId]
   if (!column) return null
 
   const cards = column.cardIds.map((cardId) => state.cards[cardId]).filter(Boolean)
+  const indicatorGap = dropTarget && !isNoOpGap(dropTarget) ? dropTarget.gap : null
+
+  const indexInColumn = (cardId: string, fromColumnId: ColumnId) =>
+    fromColumnId === column.id ? column.cardIds.indexOf(cardId) : -1
+
+  const handleDragOver = (event: DragEvent<HTMLElement>) => {
+    if (!isCardDrag(event.dataTransfer)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+    const drag = getActiveCardDrag()
+    const fromIndex = drag ? indexInColumn(drag.cardId, drag.fromColumnId) : -1
+    const gap = getDropGap(listRef.current, event.clientY)
+    setDropTarget((previous) =>
+      previous && previous.gap === gap && previous.fromIndex === fromIndex
+        ? previous
+        : { gap, fromIndex },
+    )
+  }
+
+  const handleDragLeave = (event: DragEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setDropTarget(null)
+    }
+  }
+
+  const handleDrop = (event: DragEvent<HTMLElement>) => {
+    if (!isCardDrag(event.dataTransfer)) return
+    event.preventDefault()
+    const data = readCardDragData(event.dataTransfer)
+    setDropTarget(null)
+    endCardDrag()
+    if (!data) return
+    const gap = getDropGap(listRef.current, event.clientY)
+    const fromIndex = indexInColumn(data.cardId, data.fromColumnId)
+    const toIndex = fromIndex !== -1 && gap > fromIndex ? gap - 1 : gap
+    dispatch(moveCard(data.cardId, data.fromColumnId, column.id, toIndex))
+  }
+
+  const slotClassName = (index: number) => {
+    if (indicatorGap === index) return 'column-view__card-slot column-view__card-slot--drop-before'
+    if (indicatorGap === cards.length && index === cards.length - 1) {
+      return 'column-view__card-slot column-view__card-slot--drop-after'
+    }
+    return 'column-view__card-slot'
+  }
 
   const startEditing = () => {
     editingRef.current = true
@@ -67,7 +146,13 @@ export function ColumnView({ boardId, columnId }: ColumnViewProps) {
   }
 
   return (
-    <section className="column-view" aria-label={column.title}>
+    <section
+      className={`column-view${isDropTarget ? ' column-view--drop-target' : ''}`}
+      aria-label={column.title}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <header className="column-view__header">
         {isEditing ? (
           <input
@@ -93,7 +178,10 @@ export function ColumnView({ boardId, columnId }: ColumnViewProps) {
             </button>
           </h2>
         )}
-        <span className="column-view__count" aria-label={`${cards.length} cards`}>
+        <span
+          className="column-view__count"
+          aria-label={cards.length === 1 ? '1 card' : `${cards.length} cards`}
+        >
           {cards.length}
         </span>
         <button
@@ -107,15 +195,14 @@ export function ColumnView({ boardId, columnId }: ColumnViewProps) {
         </button>
       </header>
       {cards.length === 0 ? (
-        <p className="column-view__empty">No cards</p>
+        <p className={`column-view__empty${indicatorGap === 0 ? ' column-view__empty--drop' : ''}`}>
+          {indicatorGap === 0 ? 'Drop card here' : 'No cards'}
+        </p>
       ) : (
-        <ul className="column-view__cards">
-          {cards.map((card) => (
-            <li key={card.id} className="column-view__card">
-              <p className="column-view__card-title">{card.title}</p>
-              {card.description && (
-                <p className="column-view__card-description">{card.description}</p>
-              )}
+        <ul ref={listRef} className="column-view__cards">
+          {cards.map((card, index) => (
+            <li key={card.id} className={slotClassName(index)}>
+              <CardItem cardId={card.id} columnId={column.id} />
             </li>
           ))}
         </ul>

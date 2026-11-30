@@ -99,6 +99,8 @@
 .column-view__empty {
   margin: 0;
   padding: 12px 0;
+  border: 1px dashed transparent;
+  border-radius: 8px;
   font-size: 14px;
   text-align: center;
 }
@@ -107,33 +109,42 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 0;
-  padding: 0;
+  margin: -6px 0;
+  padding: 6px 0;
   list-style: none;
   overflow-y: auto;
 }
 
-.column-view__card {
-  padding: 10px 12px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+.column-view--drop-target {
+  border-color: var(--accent-border);
 }
 
-.column-view__card-title {
-  margin: 0;
-  color: var(--text-h);
-  font-size: 15px;
-  overflow-wrap: anywhere;
+.column-view__empty--drop {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
 }
 
-.column-view__card-description {
-  display: -webkit-box;
-  margin: 4px 0 0;
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 1.4;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+.column-view__card-slot {
+  position: relative;
+}
+
+.column-view__card-slot--drop-before::before,
+.column-view__card-slot--drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.column-view__card-slot--drop-before::before {
+  top: -5.5px;
+}
+
+.column-view__card-slot--drop-after::after {
+  bottom: -5.5px;
 }
