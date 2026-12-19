@@ -3,6 +3,7 @@ import { BoardView } from './components/BoardView'
 import { LiveAnnouncer } from './components/LiveAnnouncer'
 import { ThemeToggle } from './components/ThemeToggle'
 
+// original advance version
 function App() {
   return (
     <LiveAnnouncer>
